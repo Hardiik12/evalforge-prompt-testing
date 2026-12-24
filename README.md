@@ -1,151 +1,141 @@
 # EvalForge Project 04 — Prompt Testing Framework
 
-**Service Identifier:** `PROJECT_04_PROMPT_TESTING`  
-**Canonical Network Port:** `8003`  
-**Quality Dimension:** Prompt Robustness and Determinism (`prompt_robustness_and_determinism`)  
-**Ecosystem Role:** Prompt Regression Testing, Template Parameterization & Assertion Engine  
+**Service Identifier:** `evalforge-prompt-testing` (`P04`)  
+**Canonical Port:** `8003`  
+**Quality Dimension:** Prompt Robustness and Determinism (`prompt_robustness_and_determinism`, `0.0 – 100.0%`)  
+**GitHub Repository:** `https://github.com/Hardiik12/evalforge-prompt-testing`  
+**Maturity Classification:** **Functional full-stack system (mock mode verified; NOT production-certified)**
 
 ---
 
-## 1. Project Purpose
-The Prompt Testing Framework automates behavioral testing, regression validation, and assertion checking for prompt templates across parameterized test case matrices.
+## 1. Overview
 
-## 2. Problem Statement
-Prompt engineering is vulnerable to silent regressions: small changes to instructions, system prompts, or upstream variables can break structured JSON outputs, trigger invalid syntax, or degrade response latency. This engine treats prompts as versioned code artifacts, executing test suites with deterministic assertions before prompts ship to production.
+EvalForge P04 treats prompts as versioned, immutable artifacts tested against frozen test-suite snapshots using deterministic assertion evaluators. It provides:
 
-## 3. Key Features
-- **Prompt Family & Versioning:** Tracks prompt templates across versions with cryptographic fingerprinting.
-- **Multi-Type Assertion Engine:** Executes deterministic behavioral checks:
-  - Regex pattern matching (`regex_match`)
-  - JSON schema conformity (`json_schema_valid`)
-  - Exact lexical inclusion/exclusion (`contains`, `not_contains`)
-  - Response length invariants (`max_length`, `min_length`)
-- **Execution Profiling:** Captures token consumption estimates and latency percentiles ($p50$, $p95$).
-- **Frozen Test Suite Snapshots:** Locks test case collections into immutable snapshots to guarantee reproducible regression runs.
-- **Zero-Trust HTTP Authentication:** Constant-time token verification via `X-EvalForge-Service-Token` or `Authorization: Bearer <token>`.
+- **FastAPI async backend** (`aiosqlite` / `asyncpg`) with `56` routes under `/api/v1` (prompts, prompt families, test cases, test suites, snapshots, executions, case results, attempts, assertions, events) and RFC 7807 `ProblemDetails` error responses.
+- **Database-enforced immutability (`alembic` `001`–`005`):** SQLite and PostgreSQL triggers block in-place modification of published/deprecated prompt versions, frozen suite snapshots, and terminal execution runs.
+- **Deterministic Assertion Engine (`app/core/assertion/evaluators/`):**
+  - `exact_match`
+  - `contains`
+  - `not_contains`
+  - `regex`
+  - `json_validity`
+  - `json_schema`
+  - `required_keys`
+  - `numeric_tolerance`
+- **Provider adapters & safety controls (`app/core/provider/`, `app/services/secret_scanner.py`):** Deterministic mock adapter and OpenAI adapter (requires `OPENAI_API_KEY` for live tests), redaction utilities, and input secret scanning (`422 SECRET_DETECTED_IN_INPUT`).
+- **Idempotency & budget guards:** `Idempotency-Key` deduplication (`200` replay, `409 IDEMPOTENCY_PAYLOAD_CONFLICT` on payload mismatch) and atomic budget reservations.
+- **React / Vite / TypeScript dashboard (`frontend/`):** Overview, launcher, execution details, case drawer, and polling UI.
+- **Zero-trust service auth (`app/api/deps.py`):** Constant-time `X-EvalForge-Service-Token` / `Authorization: Bearer <token>` verification, conflicting dual-header rejection (`401`), and fail-closed `production` credential validation.
 
-## 4. Architecture
-```
-                  ┌─────────────────────────────────────────┐
-                  │          FastAPI HTTP Interface         │
-                  │   (Port 8003 / deps: verify_service_token)│
-                  └────────────────────┬────────────────────┘
-                                       │
-                  ┌────────────────────┴────────────────────┐
-                  │             Prompt Runner               │
-                  │  ┌───────────────┐   ┌────────────────┐ │
-                  │  │Template Engine│   │Assertion Engine│ │
-                  │  │(Param Inject) │   │ (Regex / JSON) │ │
-                  │  └───────────────┘   └────────────────┘ │
-                  └────────────────────┬────────────────────┘
-                                       │
-                        ┌──────────────┴──────────────┐
-                        │    Async Database Layer     │
-                        │ (evalforge_prompt_test.db)  │
-                        │ Prompts, Suites, Executions │
-                        └─────────────────────────────┘
-```
+---
 
-## 5. Technology Stack
-- **Framework:** FastAPI / AnyIO / Uvicorn (ASGI)
-- **Language:** Python 3.11+
-- **Data Layer:** SQLAlchemy Async (aiosqlite / asyncpg) / Alembic
-- **Validation:** Pydantic v2 & Pydantic-Settings
-- **Testing:** Pytest / AsyncClient / AnyIO
+## 2. Quick Start
 
-## 6. Repository Structure
-```
-evalforge-prompt-testing/
-├── app/
-│   ├── api/
-│   │   ├── deps.py              # Service authentication dependency
-│   │   └── v1/                  # /prompts, /test-suites, /executions
-│   ├── core/
-│   │   └── config.py            # Settings with production validation
-│   ├── db/                      # Async database session and engine
-│   ├── models/                  # Prompt, TestCase, Execution SQLAlchemy models
-│   ├── runners/                 # Model execution adapters (Mock / Live)
-│   └── services/                # Assertion evaluation and snapshot services
-├── alembic/                     # Database migration versions
-├── tests/                       # 403 unit & integration tests (100% pass)
-├── Dockerfile                   # Container definition (Exposes 8003)
-├── pyproject.toml               # Poetry/pip build specification
-└── README.md                    # Service documentation
-```
-
-## 7. Prerequisites
-- Python 3.11 or 3.12
-- SQLite 3.35+ or PostgreSQL 14+
-- (Optional) Docker 24.0+
-
-## 8. Installation Instructions
+### Backend
 ```bash
-cd evalforge-prompt-testing
-python3 -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate
-pip install -e .
-```
+pip install -e ".[dev]"
 
-## 9. Environment Configuration
-| Variable | Default | Purpose |
-|---|---|---|
-| `ENVIRONMENT` | `development` | Setting to `production` enforces fail-closed token validation |
-| `DATABASE_URL` | `sqlite+aiosqlite:///./evalforge_prompt_test.db` | Async connection string |
-| `SERVICE_TOKEN` | `dev_secret_token_123` | Inbound service authentication secret |
-| `LOG_LEVEL` | `INFO` | Application log verbosity |
-
-## 10. Local Startup Instructions
-```bash
+cp .env.example .env
+python -m alembic upgrade head
 uvicorn app.main:app --host 0.0.0.0 --port 8003 --reload
 ```
-Public health probe: `curl http://localhost:8003/health`
 
-## 11. API Documentation Links
-- Swagger UI: `http://localhost:8003/docs`
-- ReDoc: `http://localhost:8003/redoc`
-
-## 12. Test Commands
+### Frontend Dashboard
 ```bash
-# Run complete test suite (403 tests)
-pytest tests/ -v
-
-# Run assertion and security tests specifically
-pytest tests/test_service_auth.py tests/test_assertion_evaluators_regex_and_security.py -v
+cd frontend
+npm ci
+npm run dev
 ```
 
-## 13. Example Request and Response
-### Request (`POST /api/v1/executions`)
+### Public Health Probes & OpenAPI Docs
+- `GET http://localhost:8003/health` → `{"status": "ok", "service": "evalforge-prompt-testing", "version": "0.1.0"}`
+- `GET http://localhost:8003/api/v1/health` → `200 OK`
+- Swagger UI: `http://localhost:8003/docs` | ReDoc: `http://localhost:8003/redoc`
+
+---
+
+## 3. Environment Configuration (`.env.example`)
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `ENVIRONMENT` | `development` | Set `production` to reject default/insecure `SERVICE_TOKEN` |
+| `DATABASE_URL` | `sqlite+aiosqlite:///./evalforge_prompt_test.db` | Async SQLite or PostgreSQL (`asyncpg`) URL |
+| `SERVICE_TOKEN` | `dev_secret_token_123` | Dev placeholder only (aliases: `EVALFORGE_SERVICE_TOKEN`, `P04_SERVICE_TOKEN`, `SERVICE_SECRET_TOKEN`) |
+| `HOST` / `PORT` | `0.0.0.0` / `8003` | Bind host and port |
+| `LOG_LEVEL` | `INFO` | Application log verbosity |
+
+---
+
+## 4. Verified End-to-End API Workflow
+
+All `/api/v1/*` routes except `/api/v1/health` require `X-EvalForge-Service-Token` or `Authorization: Bearer`.
+
 ```bash
-curl -X POST http://localhost:8003/api/v1/executions \
+TOKEN="dev_secret_token_123"
+BASE="http://localhost:8003/api/v1"
+
+# 1. Create prompt family (201)
+curl -s -X POST "$BASE/prompt-families" -H "X-EvalForge-Service-Token: $TOKEN" \
   -H "Content-Type: application/json" \
-  -H "X-EvalForge-Service-Token: dev_secret_token_123" \
+  -d '{"slug":"smoke-greeting","name":"Smoke Greeting","description":"Example family"}'
+
+# 2. Create draft prompt version (201) — note field name is "template"
+curl -s -X POST "$BASE/prompt-families/<family_id>/versions" -H "X-EvalForge-Service-Token: $TOKEN" \
+  -H "Content-Type: application/json" \
   -d '{
-    "prompt_family_id": "pmt_clinical_v1",
-    "prompt_version": "1.0",
-    "suite_id": "suite_regression_core",
-    "provider_config": {
-      "provider": "mock",
-      "model": "deterministic-v1"
-    }
+    "version_number": "1.0.0",
+    "change_summary": "Initial version",
+    "messages": [{"role": "user", "template": "Say hello to {{name}}"}],
+    "variable_definitions": [{"name": "name", "type": "string", "is_required": true}]
+  }'
+
+# 3. Publish prompt version (200, becomes immutable)
+curl -s -X POST "$BASE/prompt-families/<family_id>/versions/<version_id>/publish" \
+  -H "X-EvalForge-Service-Token: $TOKEN"
+
+# 4. Create test case (201), suite (201), attach case (201, "case_id"), create snapshot (201)
+# 5. Create execution run (201, status "QUEUED")
+curl -s -X POST "$BASE/executions" -H "X-EvalForge-Service-Token: $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt_version_id": "<version_id>",
+    "snapshot_id": "<snapshot_id>",
+    "provider": "mock",
+    "model": "deterministic-v1",
+    "auto_start": false
   }'
 ```
-### Response (HTTP 200 OK)
-```json
-{
-  "execution_id": "p04_exec_3c8a",
-  "pass_rate": 100.0,
-  "passed_assertions": 4,
-  "total_assertions": 4,
-  "status": "COMPLETED",
-  "latency_p50_ms": 14.2,
-  "latency_p95_ms": 28.5,
-  "cost_estimate_usd": 0.0001
-}
+
+---
+
+## 5. Verification Commands & Latest Results (2026-12-25)
+
+```bash
+python -m ruff check app tests                       # All checks passed!
+python -m pytest tests/ -rs -q                       # 373 passed, 31 skipped in 30.68s (0 failed)
+python -m alembic upgrade head                       # 001_initial -> 005_idempotency (head)
+cd frontend && npx tsc --noEmit                      # TSC_NOEMIT_OK
+cd frontend && npm run build && npm test -- --run    # Built cleanly; 6 files, 12/12 passed
 ```
 
-## 14. Known Limitations
-- Assertion checks test deterministic syntax and lexical patterns; semantic nuance must be evaluated in tandem with P03 (LLM Judge).
-- 31 test cases in the test suite are skipped during offline runs because they require active external LLM credentials or live databases.
+---
 
-## 15. Relationship to the Broader EvalForge Ecosystem
-In the unified evaluation model, P04 outputs map directly to `prompt_robustness_and_determinism` on a `0.0 - 100.0%` scale. When executing mock target adapters, the Orchestrator marks this dimension as `SIMULATED` to maintain scientific transparency.
+## 6. Known Limitations
+
+1. **Deterministic assertions only:** Lexical/JSON/regex checks do not measure semantic quality (pair with P03 LLM-as-a-Judge).
+2. **Offline skips:** `30` live PostgreSQL tests and `1` live OpenAI smoke test skip when those external dependencies are unavailable.
+3. **Async SQLite concurrency:** An earlier full-suite pass observed a transient `InvalidRequestError` refresh race in `test_execution_api_cases_pagination_and_filters` under SQLite; PostgreSQL is recommended for concurrent workloads.
+4. **Security & container follow-ups:** `app/main.py` sets wildcard CORS with `allow_credentials=True`; `Dockerfile` is single-stage, unpinned, and runs as `root` with no hash lockfile, TLS, or rate limiting.
+5. **Existing local dev DB:** `evalforge_prompt_test.db` lacks an `alembic_version` table (created via `init_db()` / `create_all`). Fresh databases should be initialized with `alembic upgrade head`.
+
+---
+
+## 7. Documentation Index
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Actual layout, triggers, evaluators, frontend, and P01–P06 integration matrix
+- [docs/PROJECT_COMPLETION_REPORT.md](docs/PROJECT_COMPLETION_REPORT.md) — Changes, fixes, and verified QA evidence
+- [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md) — Maturity classification and next three milestones
+- [docs/RELEASE_AUDIT.md](docs/RELEASE_AUDIT.md) — Security, synthetic fixtures, exclusions, and push verification

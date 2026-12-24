@@ -1,30 +1,32 @@
 # Project Completion Report — P04 EvalForge Prompt Testing Framework
 
 **Date:** 2026-12-25  
-**Service:** `evalforge-prompt-testing` (`P04`, port `8003`)  
-**Quality Dimension:** `prompt_robustness_and_determinism` (0.0–100.0% assertion pass rate)  
-**Maturity Classification:** **Functional full-stack system (backend + React dashboard) — NOT production-certified**
+**Local Directory:** `evalforge-prompt-testing`  
+**GitHub Remote:** `https://github.com/Hardiik12/evalforge-prompt-testing.git`  
+**Quality Dimension:** `prompt_robustness_and_determinism` (`0.0 – 100.0%`)  
+**Maturity Classification:** **Functional full-stack system (mock mode verified; NOT production-certified)**
 
-## 1. Verified Capabilities & Stack
-- FastAPI async service (`aiosqlite`/`asyncpg`), 5 Alembic migrations (`001`–`005` including DB-level immutability triggers, snapshots, execution persistence, idempotency & budget reservations).
-- Prompt family versioning, frozen test suite snapshots, deterministic assertion engine (`regex_match`, `json_schema_valid`, lexical inclusion/exclusion, length invariants), secret scanning, and React/Vite/TypeScript dashboard (`frontend/`).
-- Constant-time service token auth (`401` on unauthenticated `/api/v1/prompts`); root `/health` and `/api/v1/health` both return `200`.
+## 1. Completed Work
+- Audited complete backend (`56` routes, `8` deterministic assertion evaluators, `5` Alembic migrations, provider adapters, secret scanner), React frontend, DB schema, dependencies, and P01–P06 integration boundaries.
+- **Bug fixes applied:**
+  1. `app/services/prompt_service.py`: caught `IntegrityError: IMMUTABILITY_VIOLATION` inside `update_prompt_version`, rolling back and raising `PromptImmutabilityViolationError` (`409`).
+  2. `app/api/deps.py`: rejected conflicting/malformed `Authorization` headers even when `X-EvalForge-Service-Token` is valid (`401`), plus regression test in `tests/test_service_auth.py`.
+- Updated `README.md` with exact evaluator names, actual module layout, accurate test counts, frontend instructions, and schema-verified end-to-end curl workflow (`template`, `case_id`, `201 QUEUED`).
+- Created/updated required deliverables: `docs/ARCHITECTURE.md`, `docs/RELEASE_AUDIT.md`, `docs/PROJECT_COMPLETION_REPORT.md`, and `docs/DEVELOPMENT_ROADMAP.md`.
 
-## 2. QA Results (2026-12-25)
-- **Ruff (`app tests`):** `All checks passed!` (fixed 3 `I001`/`F401` issues in `tests/test_full_stack_acceptance_workflow.py` and `tests/test_service_auth.py`).
-- **Pytest full run:** `2 failed, 370 passed, 31 skipped, 1 warning in 62.33s (0:01:02)`:
-  - `30` live PostgreSQL tests skipped + `1` live OpenAI test skipped (`OPENAI_API_KEY` unset).
-  - `2` async SQLite concurrency/session race failures:
-    - `tests/test_concurrency_and_lifecycle.py::test_concurrent_publish_racing_with_draft_update` (raw `sqlite3.IntegrityError: IMMUTABILITY_VIOLATION` instead of wrapped `PromptImmutabilityViolationError`).
-    - `tests/test_execution_api_v1.py::test_execution_api_cases_pagination_and_filters` (`sqlalchemy.exc.InvalidRequestError: Could not refresh instance`).
-  - **Isolated re-run of both failing tests:** `2 passed in 0.81s`.
-- **Dependency check (`pip check`):** `No broken requirements found.`
-- **Frontend:** `tsc && vite build` passed (`✓ built in 9.30s`); Vitest `6 passed (6), 12 passed (12)`.
-- **API smoke:** `GET /health` → `200`, `GET /api/v1/health` → `200`, `GET /api/v1/prompts` (unauth) → `401`.
-- **Docker:** Not re-run (Docker daemon unavailable on 2026-12-25).
+## 2. Verification Results (2026-12-25)
+- **Ruff (`app tests`):** `All checks passed!`
+- **Pytest:** `373 passed, 31 skipped in 30.68s` (`0` failed, `0` warnings; `30` live PostgreSQL tests + `1` live OpenAI test skipped).
+- **Database migrations:** `alembic upgrade head` on clean temp SQLite DB succeeded (`001_initial` → `005_idempotency (head)`).
+- **Typecheck & frontend:** `npx tsc --noEmit` (`TSC_NOEMIT_OK`), `vite build` clean (`9.30s`), Vitest `6` files / `12/12` passed. *(Python `mypy`/`pyright` not installed in `.venv`.)*
+- **Dependencies:** `pip check` → `No broken requirements found.`
+- **API smoke workflow:** Verified full prompt-family → version → publish → test case → suite → add case → snapshot → execution (`201 QUEUED`) flow plus `401` unauth & conflicting dual-header rejection.
+- **Docker:** Not run — Docker daemon socket unavailable on 2026-12-25.
 
-## 3. Repository Hygiene & Git Status
-- **Critical `.gitignore` fix:** Added `frontend/node_modules/`, `frontend/dist/`, `frontend/.env`, `.venv-*`, and key/cert patterns (previously `node_modules/` was unignored).
-- Added `SERVICE_TOKEN` placeholder + warning comment to `.env.example`.
-- Added `.github/workflows/ci.yml` (Python 3.11 + Node 20).
-- Initialized local Git repository (`main`); excluded `evalforge_prompt_test.db`, `frontend/node_modules/`, `frontend/dist/`, and `6` historical docs containing `/Users/...` paths.
+## 3. Exclusions (Preserved Locally)
+- `evalforge_prompt_test.db` (`856K`), `frontend/node_modules/`, `frontend/dist/`, `.venv/`, caches, and `6` historical `docs/` reports containing `/Users/...` paths.
+
+## 4. Remaining Work
+1. Switch `Hardiik12/evalforge-prompt-testing` to **Private** on GitHub if desired (currently `public`).
+2. Fix wildcard CORS (`allow_origins=["*"]` + `allow_credentials=True`), add `mypy` + PostgreSQL service container to CI (runs all 30 PG tests), and harden `Dockerfile` (non-root + digest-pinned + hash-locked deps).
+3. Investigate the intermittent SQLite session-refresh race previously seen once in `test_execution_api_cases_pagination_and_filters`, and add optional plugin hooks for P02/P03 semantic assertions.

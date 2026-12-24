@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -296,7 +297,17 @@ class PromptService:
         version.messages_template = [m.model_dump() for m in messages]
         version.variable_definitions = [v.model_dump() for v in variables]
 
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            if "IMMUTABILITY_VIOLATION" in str(exc):
+                raise PromptImmutabilityViolationError(
+                    f"Cannot update prompt version '{version.version_number}': "
+                    "version became immutable during concurrent publication.",
+                    details={"version_id": version.id},
+                ) from exc
+            raise
         await self.session.refresh(version)
         return version
 

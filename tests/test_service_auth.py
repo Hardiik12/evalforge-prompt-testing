@@ -151,3 +151,26 @@ async def test_token_redaction_in_errors():
         Settings(ENVIRONMENT="production")
     cfg_prod = Settings(ENVIRONMENT="production", SERVICE_TOKEN="strong_production_p04_token_256bit")
     assert cfg_prod.SERVICE_TOKEN == "strong_production_p04_token_256bit"
+
+
+@pytest.mark.anyio
+async def test_conflicting_dual_auth_headers_rejected():
+    """Verify conflicting or malformed Authorization with valid service header returns 401."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        r_conflict = await client.get(
+            "/api/v1/prompts",
+            headers={
+                "X-EvalForge-Service-Token": settings.SERVICE_TOKEN,
+                "Authorization": "Bearer different_token_value",
+            },
+        )
+        assert r_conflict.status_code == 401
+        r_malformed = await client.get(
+            "/api/v1/prompts",
+            headers={
+                "X-EvalForge-Service-Token": settings.SERVICE_TOKEN,
+                "Authorization": "Basic dXNlcjpwYXNz",
+            },
+        )
+        assert r_malformed.status_code == 401
