@@ -292,6 +292,11 @@ class PromptService:
         # Verify coverage
         validate_variable_definitions_coverage(messages, variables)
 
+        # Capture scalar values before commit so post-rollback error handling
+        # never accesses expired ORM attributes on an AsyncSession.
+        version_id = version.id
+        version_number = version.version_number
+
         # Recompute fingerprint
         version.prompt_fingerprint = compute_prompt_fingerprint(messages, variables)
         version.messages_template = [m.model_dump() for m in messages]
@@ -303,9 +308,9 @@ class PromptService:
             await self.session.rollback()
             if "IMMUTABILITY_VIOLATION" in str(exc):
                 raise PromptImmutabilityViolationError(
-                    f"Cannot update prompt version '{version.version_number}': "
+                    f"Cannot update prompt version '{version_number}': "
                     "version became immutable during concurrent publication.",
-                    details={"version_id": version.id},
+                    details={"version_id": version_id},
                 ) from exc
             raise
         await self.session.refresh(version)

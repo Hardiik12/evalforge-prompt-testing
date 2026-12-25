@@ -181,3 +181,71 @@ async def test_transaction_rollback_during_publication(
         clean_version = await service.get_prompt_version(family_id, version_num)
         assert clean_version.status == PromptStatus.DRAFT.value
         assert clean_version.published_at is None
+
+
+@pytest.mark.anyio
+async def test_update_prompt_version_immutability_integrity_error_no_missing_greenlet(
+    test_engine: AsyncEngine,
+    sample_family_payload: PromptFamilyCreate,
+    sample_version_payload: PromptVersionCreate,
+    monkeypatch,
+):
+    """Triggering IMMUTABILITY_VIOLATION IntegrityError after rollback must raise PromptImmutabilityViolationError, not MissingGreenlet."""
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy.exc import IntegrityError
+
+    session_factory = async_sessionmaker(
+        bind=test_engine, class_=AsyncSession, expire_on_commit=False
+    )
+
+    async with session_factory() as setup_session:
+        service = PromptService(setup_session)
+        family = await service.create_prompt_family(sample_family_payload)
+        version = await service.create_prompt_version(family.id, sample_version_payload)
+        family_id = family.id
+        version_id = version.id
+        version_num = version.version_number
+
+    async with session_factory() as race_session:
+        service = PromptService(race_session)
+        monkeypatch.setattr(
+            race_session,
+            "commit",
+            AsyncMock(
+                side_effect=IntegrityError(
+                    "UPDATE prompt_versions ...",
+                    {},
+                    Exception("IMMUTABILITY_VIOLATION: version is published"),
+                )
+            ),
+        )
+        with pytest.raises(PromptImmutabilityViolationError) as exc_info:
+            await service.update_prompt_version(
+                family_id,
+                version_num,
+                PromptVersionUpdate(change_summary="Racing draft update"),
+            )
+        assert version_num in str(exc_info.value)
+        assert exc_info.value.details["version_id"] == version_id
+
+    # Unrelated IntegrityError must still propagate
+    async with session_factory() as err_session:
+        service = PromptService(err_session)
+        monkeypatch.setattr(
+            err_session,
+            "commit",
+            AsyncMock(
+                side_effect=IntegrityError(
+                    "UPDATE prompt_versions ...",
+                    {},
+                    Exception("unrelated constraint"),
+                )
+            ),
+        )
+        with pytest.raises(IntegrityError):
+            await service.update_prompt_version(
+                family_id,
+                version_num,
+                PromptVersionUpdate(change_summary="Unrelated error"),
+            )
